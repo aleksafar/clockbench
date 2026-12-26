@@ -32,7 +32,7 @@
   "white_circular_numbers_1": {
     "answer_time": "{\n  \"valid\": true,\n  \"hours\": 1,\n  \"minutes\": [4, 5],\n  \"seconds\": 45,\n  \"date\": false,\n  \"month\": false,\n  \"weekday\": false\n }",
     "answer_shift": "{\n  \"valid\": true,\n  \"hours\": 16,\n  \"minutes\": [52, 53],\n  \"seconds\": 9\n }",
-    "answer_angle": "{\n  \"valid\": true,\n  \"hours\": 1,\n  \"minutes\": [5, 6],\n  \"seconds\": 0\n }",
+    "answer_angle": "{\n  \"valid\": true,\n  \"hours\": 1,\n  \"minutes\": [19, 20],\n  \"seconds\": 45\n }",
     "answer_zone": "{\n  \"valid\": true,\n  \"hours\": 10,\n  \"minutes\": [34, 35],\n  \"seconds\": 45\n }"
   },
   "white_circular_numbers_2": {
