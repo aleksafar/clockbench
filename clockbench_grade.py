@@ -24,7 +24,7 @@ pred_keys = list(pred.keys())
 if STRICT_SAME_ORDER and gt_keys != pred_keys:
     raise ValueError("Ground-truth and outputs have different key order.")
 
-ids = [k for k in (gt_keys if ORDER_BY == "answers" else pred_keys) if (k in gt and k in pred)]
+ids = gt_keys if ORDER_BY == "answers" else [k for k in pred_keys if k in gt] + [k for k in gt_keys if k not in pred]
 
 # --- Parsing and comparison helpers ---
 def parse_obj(v):
@@ -50,6 +50,20 @@ def parse_obj(v):
     s3 = re.sub(r'\bfalse\b', 'False', s3, flags = re.I)
     s3 = re.sub(r'\bnull\b', 'None', s3, flags = re.I)
     return ast.literal_eval(s3)
+
+def read_prediction(key, task): # Return (answer, problem), answer is empty if it can't be graded
+    if key not in pred:
+        return {}, "missing_clock"
+    item = pred[key]
+    if not isinstance(item, dict) or "error" in item:
+        return {}, "evaluation_error"
+    if task not in item:
+        return {}, "unparseable_answer"
+    try:
+        p = parse_obj(item[task])
+    except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+        p = None
+    return (p, None) if isinstance(p, dict) else ({}, "unparseable_answer")
 
 def is_num(x):
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
@@ -148,6 +162,9 @@ combined = OrderedDict()
 totals = {k: {"correct": 0, "total": 0} for k in task_keys}
 micro_correct = 0
 micro_total = 0
+missing_clocks = []
+evaluation_errors = []
+unparseable_answers = 0
 
 print(f"Total clocks: {len(ids)}")
 
@@ -158,9 +175,12 @@ for i, key in enumerate(ids, 1):
     for task in task_keys:
         fields = FIELDS_BY_TASK[task]
         g = parse_obj(gt[key][task])
-        p = parse_obj(pred[key][task])
+        p, problem = read_prediction(key, task)
 
         ok, details = compare_entry(g, p, fields)
+        if problem:
+            details["reason"] = problem
+            unparseable_answers += int(problem == "unparseable_answer")
 
         combined[key][task] = OrderedDict([
             ("expected", g),
@@ -174,6 +194,11 @@ for i, key in enumerate(ids, 1):
         micro_total += len([f for f in fields if f != "valid"]) + 1 
         micro_correct += int(ok)
         all_ok = all_ok and ok
+
+    if key not in pred:
+        missing_clocks.append(key)
+    elif problem == "evaluation_error":
+        evaluation_errors.append(key)
 
     marks = ", ".join(f"{t}:{'✓' if combined[key][t]['correct'] else '✗'}" for t in task_keys)
     print(f"[{i}/{len(ids)}] {key} -> {marks}", flush=True)
@@ -280,10 +305,15 @@ skipped_incomplete = 0
 
 for k in ids:
     g = parse_obj(gt[k]["answer_time"])
-    p = parse_obj(pred[k]["answer_time"])
+    p, problem = read_prediction(k, "answer_time")
 
     # Keep only valid times
     if g.get("valid") is not True:
+        continue
+
+    # Skip answers that can't be graded
+    if problem:
+        skipped_incomplete += 1
         continue
 
     # Exclude alternatives
@@ -336,6 +366,11 @@ time_correct_ids = [k for k in ids if combined[k]["answer_time"]["correct"]]
 den = len(time_correct_ids)
 
 scores = OrderedDict([("per_task_accuracy_abs", per_task_acc)])
+scores["ungraded_counted_as_incorrect"] = OrderedDict([
+    ("missing_clocks", missing_clocks),
+    ("evaluation_errors", evaluation_errors),
+    ("unparseable_answers", unparseable_answers),
+])
 scores["answer_time_validity_breakdown"] = validity_breakdown
 scores["predicted_invalid"] = {
     "count": pred_invalid,
@@ -359,4 +394,7 @@ with open(COMBINED_OUT, "w", encoding = "utf-8") as f:
 
 print("\nFinal scores:")
 print(json.dumps(scores, indent = 2))
+if missing_clocks or evaluation_errors:
+    print(f"\nWarning: {len(missing_clocks)} missing clocks and {len(evaluation_errors)} evaluation errors were counted as incorrect. Consider re-running them.")
+
 print(f"\nAll done. Wrote output file: {COMBINED_OUT} successfully.")
